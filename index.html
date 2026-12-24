@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Secure SMS Sync</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <div id="loginScreen" class="screen">
+    <div class="login-card">
+      <h1>Secure SMS Sync</h1>
+      <p class="sub">Aapke sandesh, sirf aapke liye. End-to-end encrypted.</p>
+      <input id="emailField" type="email" placeholder="Email" autocomplete="username" />
+      <input id="passwordField" type="password" placeholder="Password" autocomplete="current-password" />
+      <button id="loginButton">Dekhein</button>
+      <p id="loginError" class="error"></p>
+    </div>
+  </div>
+
+  <div id="dashboardScreen" class="screen hidden">
+    <header class="topbar">
+      <div class="brand">Secure SMS Sync</div>
+      <div class="status">
+        <span id="statusDot" class="dot"></span>
+        <span id="statusText">Connecting…</span>
+      </div>
+      <select id="deviceFilter">
+        <option value="all">Sabhi phones</option>
+      </select>
+      <input id="searchField" type="text" placeholder="Search sender or text…" />
+      <button id="phonesButton">Phones</button>
+      <button id="composeButton">New message</button>
+      <button id="logoutButton">Logout</button>
+    </header>
+
+    <main id="messageFeed" class="feed">
+      <p class="empty">Abhi tak koi message nahi aaya.</p>
+    </main>
+  </div>
+
+  <div id="composeModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <h2>Naya SMS bhejein</h2>
+      <select id="composeDevice"></select>
+      <input id="composeTo" type="tel" placeholder="Phone number (e.g. +919876543210)" />
+      <textarea id="composeBody" rows="4" placeholder="Message likhein…"></textarea>
+      <p id="composeStatus" class="compose-status"></p>
+      <div class="modal-actions">
+        <button id="composeCancel" class="secondary">Cancel</button>
+        <button id="composeSend">Bhejo</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="phonesModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <h2>Apne phones ke naam rakhein</h2>
+      <div id="phonesList"></div>
+      <div class="modal-actions">
+        <button id="phonesClose" class="secondary">Band karein</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="crypto.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
