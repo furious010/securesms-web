@@ -4,17 +4,17 @@ const db = firebase.firestore();
 
 let decryptionKey = null;
 let currentUid = null;
-let allMessages = []; // { id, sender, body, timestamp, deviceId }
-let deviceMap = {}; // { deviceId: decryptedName }
+let allMessages = [];
+let deviceMap = {};
 let unsubscribe = null;
 let devicesUnsubscribe = null;
+let openSender = null;
 
 const loginScreen = document.getElementById("loginScreen");
 const dashboardScreen = document.getElementById("dashboardScreen");
 const loginButton = document.getElementById("loginButton");
 const logoutButton = document.getElementById("logoutButton");
 const loginError = document.getElementById("loginError");
-const feed = document.getElementById("messageFeed");
 const searchField = document.getElementById("searchField");
 const deviceFilter = document.getElementById("deviceFilter");
 const statusDot = document.getElementById("statusDot");
@@ -24,6 +24,9 @@ const phonesModal = document.getElementById("phonesModal");
 const phonesList = document.getElementById("phonesList");
 const phonesClose = document.getElementById("phonesClose");
 const composeDevice = document.getElementById("composeDevice");
+const conversationList = document.getElementById("conversationList");
+const threadView = document.getElementById("threadView");
+const appBody = document.querySelector(".appBody");
 
 phonesButton.addEventListener("click", () => {
   renderPhonesList();
@@ -77,6 +80,7 @@ logoutButton.addEventListener("click", () => {
   decryptionKey = null;
   allMessages = [];
   deviceMap = {};
+  openSender = null;
   dashboardScreen.classList.add("hidden");
   loginScreen.classList.remove("hidden");
 });
@@ -98,19 +102,11 @@ function showDashboard(uid) {
           try {
             const sender = await CryptoHelperWeb.decrypt(data.sender, decryptionKey);
             const body = await CryptoHelperWeb.decrypt(data.body, decryptionKey);
-            decrypted.push({
-              id: docSnap.id,
-              sender,
-              body,
-              timestamp: data.timestamp,
-              deviceId: data.deviceId || null
-            });
-          } catch (e) {
-            // Galat password se derive hui key ke saath decrypt fail hoga
-          }
+            decrypted.push({ id: docSnap.id, sender, body, timestamp: data.timestamp, deviceId: data.deviceId || null });
+          } catch (e) {}
         }
         allMessages = decrypted;
-        renderFeed(searchField.value);
+        renderAll();
       },
       () => setStatus("down")
     );
@@ -128,13 +124,12 @@ function showDashboard(uid) {
       }
       deviceMap = map;
       populateDeviceDropdowns();
-      renderFeed(searchField.value);
+      renderAll();
     });
 }
 
 function populateDeviceDropdowns() {
   const entries = Object.entries(deviceMap);
-
   const prevFilter = deviceFilter.value;
   deviceFilter.innerHTML = `<option value="all">Sabhi phones</option>`;
   entries.forEach(([id, name]) => {
@@ -157,7 +152,7 @@ function renderPhonesList() {
           <input type="text" value="${escapeHtml(name)}" data-id="${id}" />
           <button data-id="${id}">Save</button>
         </div>`).join("")
-    : `<p class="empty" style="margin-top:0">Abhi koi phone register nahi hua. App kholkar permission allow karein.</p>`;
+    : `<p class="empty" style="margin-top:0">Abhi koi phone register nahi hua.</p>`;
 
   phonesList.querySelectorAll("button[data-id]").forEach(btn => {
     btn.addEventListener("click", async () => {
@@ -172,41 +167,99 @@ function renderPhonesList() {
   });
 }
 
-/** Sirf dashboard-copy se hata deta hai. Phone ki asli SMS inbox ko ye kabhi touch nahi karta. */
 async function deleteMessage(id) {
   if (!currentUid) return;
   if (!confirm("Ye sirf dashboard se hatega, phone ki asli inbox se nahi. Hatayein?")) return;
   await db.collection("users").doc(currentUid).collection("messages").doc(id).delete();
 }
 
+searchField.addEventListener("input", renderAll);
+deviceFilter.addEventListener("change", renderAll);
+
 function setStatus(state) {
   statusDot.className = "dot " + (state === "live" ? "live" : state === "down" ? "down" : "");
   statusText.textContent = state === "live" ? "Live — encrypted" : state === "down" ? "Disconnected" : "Connecting…";
 }
 
-searchField.addEventListener("input", () => renderFeed(searchField.value));
-deviceFilter.addEventListener("change", () => renderFeed(searchField.value));
-
-function renderFeed(query) {
-  const q = (query || "").toLowerCase().trim();
+function getFilteredMessages() {
+  const q = (searchField.value || "").toLowerCase().trim();
   const selectedDevice = deviceFilter.value;
-
   let filtered = allMessages;
-  if (selectedDevice !== "all") {
-    filtered = filtered.filter(m => m.deviceId === selectedDevice);
-  }
-  if (q) {
-    filtered = filtered.filter(m => m.sender.toLowerCase().includes(q) || m.body.toLowerCase().includes(q));
-  }
+  if (selectedDevice !== "all") filtered = filtered.filter(m => m.deviceId === selectedDevice);
+  if (q) filtered = filtered.filter(m => m.sender.toLowerCase().includes(q) || m.body.toLowerCase().includes(q));
+  return filtered;
+}
 
-  if (filtered.length === 0) {
-    feed.innerHTML = `<p class="empty">Koi message nahi mila.</p>`;
+function groupBySender(messages) {
+  const groups = {};
+  for (const m of messages) {
+    if (!groups[m.sender]) groups[m.sender] = [];
+    groups[m.sender].push(m);
+  }
+  return Object.entries(groups)
+    .map(([sender, msgs]) => ({
+      sender,
+      msgs: msgs.sort((a, b) => a.timestamp - b.timestamp),
+      last: msgs.reduce((a, b) => (a.timestamp > b.timestamp ? a : b))
+    }))
+    .sort((a, b) => b.last.timestamp - a.last.timestamp);
+}
+
+function renderAll() {
+  const filtered = getFilteredMessages();
+  const groups = groupBySender(filtered);
+  renderConversationList(groups);
+  renderThread(groups);
+}
+
+function renderConversationList(groups) {
+  if (groups.length === 0) {
+    conversationList.innerHTML = `<p class="empty">Koi message nahi mila.</p>`;
+    return;
+  }
+  conversationList.innerHTML = groups.map(g => {
+    const date = new Date(g.last.timestamp);
+    const timeLabel = date.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+    const initial = (g.sender || "?").replace(/[^A-Za-z0-9]/g, "")[0]?.toUpperCase() || "#";
+    const deviceName = g.last.deviceId ? deviceMap[g.last.deviceId] : null;
+    return `
+      <div class="convo-row ${g.sender === openSender ? "active" : ""}" data-sender="${escapeHtml(g.sender)}">
+        <div class="convo-avatar">${escapeHtml(initial)}</div>
+        <div class="convo-text">
+          <div class="convo-top">
+            <span class="convo-sender">${escapeHtml(g.sender)}</span>
+            <span class="convo-time">${timeLabel}</span>
+          </div>
+          <div class="convo-preview">${escapeHtml(g.last.body)}</div>
+          ${deviceName ? `<span class="convo-device">${escapeHtml(deviceName)}</span>` : ""}
+        </div>
+      </div>`;
+  }).join("");
+
+  conversationList.querySelectorAll(".convo-row").forEach(row => {
+    row.addEventListener("click", () => {
+      openSender = row.dataset.sender;
+      appBody.classList.add("threadOpen");
+      renderAll();
+    });
+  });
+}
+
+function renderThread(groups) {
+  const group = groups.find(g => g.sender === openSender);
+  if (!group) {
+    threadView.innerHTML = `<p class="empty">Koi bhi conversation select karein dekhne ke liye.</p>`;
     return;
   }
 
-  let html = "";
+  let html = `
+    <div class="threadHeader">
+      <div><button class="backBtn" id="backToList">‹ Wapas</button><span class="name">${escapeHtml(group.sender)}</span></div>
+    </div>
+    <div class="threadMessages">`;
+
   let lastDay = "";
-  for (const m of filtered) {
+  for (const m of group.msgs) {
     const date = new Date(m.timestamp);
     const dayLabel = date.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
     if (dayLabel !== lastDay) {
@@ -214,26 +267,28 @@ function renderFeed(query) {
       lastDay = dayLabel;
     }
     const timeLabel = date.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
-    const deviceName = m.deviceId ? (deviceMap[m.deviceId] || "Phone") : null;
     html += `
       <div class="msg">
         <div class="row">
-          <span>
-            ${deviceName ? `<span class="device-tag">${escapeHtml(deviceName)}</span>` : ""}<span class="sender">${escapeHtml(m.sender)}</span>
-          </span>
-          <span>
-            <span class="time">${timeLabel}</span>
-            <button class="deleteBtn" data-id="${m.id}" title="Dashboard se hatayein">✕</button>
-          </span>
+          <span class="time">${timeLabel}</span>
+          <button class="deleteBtn" data-id="${m.id}">✕</button>
         </div>
         <div class="body">${escapeHtml(m.body)}</div>
       </div>`;
   }
-  feed.innerHTML = html;
+  html += `</div>`;
+  threadView.innerHTML = html;
 
-  feed.querySelectorAll(".deleteBtn").forEach(btn => {
+  threadView.querySelectorAll(".deleteBtn").forEach(btn => {
     btn.addEventListener("click", () => deleteMessage(btn.dataset.id));
   });
+
+  const backBtn = document.getElementById("backToList");
+  if (backBtn) backBtn.addEventListener("click", () => {
+    appBody.classList.remove("threadOpen");
+  });
+
+  threadView.querySelector(".threadMessages").scrollTop = 999999;
 }
 
 function escapeHtml(str) {
@@ -242,7 +297,6 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
-// ---------- Compose / send SMS ----------
 const composeModal = document.getElementById("composeModal");
 const composeButton = document.getElementById("composeButton");
 const composeCancel = document.getElementById("composeCancel");
@@ -257,7 +311,6 @@ composeButton.addEventListener("click", () => {
   composeStatus.textContent = "";
   composeModal.classList.remove("hidden");
 });
-
 composeCancel.addEventListener("click", () => composeModal.classList.add("hidden"));
 
 composeSend.addEventListener("click", async () => {
@@ -265,36 +318,26 @@ composeSend.addEventListener("click", async () => {
   const body = composeBody.value.trim();
   const deviceId = composeDevice.value;
 
-  if (!to || !body) {
-    composeStatus.textContent = "Number aur message dono bharein.";
-    return;
-  }
-  if (!deviceId) {
-    composeStatus.textContent = "Koi phone registered nahi hai abhi — pehle phone mein app khol kar permission allow karein.";
-    return;
-  }
+  if (!to || !body) { composeStatus.textContent = "Number aur message dono bharein."; return; }
+  if (!deviceId) { composeStatus.textContent = "Koi phone registered nahi hai abhi."; return; }
   if (!currentUid || !decryptionKey) return;
 
   composeSend.disabled = true;
-  composeStatus.textContent = `${escapeHtml(deviceMap[deviceId] || "Phone")} ko bheja ja raha hai…`;
+  composeStatus.textContent = "Bheja ja raha hai…";
 
   try {
     const encryptedTo = await CryptoHelperWeb.encrypt(to, decryptionKey);
     const encryptedBody = await CryptoHelperWeb.encrypt(body, decryptionKey);
 
-    const commandRef = await db
-      .collection("users").doc(currentUid)
-      .collection("commands")
-      .add({
-        type: "send_sms",
-        deviceId,
-        to: encryptedTo,
-        body: encryptedBody,
-        status: "pending",
-        createdAt: firebase.firestore.FieldValue.serverTimestamp()
-      });
+    const commandRef = await db.collection("users").doc(currentUid).collection("commands").add({
+      type: "send_sms",
+      deviceId,
+      to: encryptedTo,
+      body: encryptedBody,
+      status: "pending",
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
 
-    // Phone jab command process karega, status yahan badlega -- usey live sunte hain.
     const stopWatching = commandRef.onSnapshot(snap => {
       const status = snap.data()?.status;
       if (status === "sent") {
@@ -302,27 +345,10 @@ composeSend.addEventListener("click", async () => {
         stopWatching();
         setTimeout(() => composeModal.classList.add("hidden"), 900);
       } else if (status === "failed") {
-        composeStatus.textContent = "✕ Bhejne mein error aaya. Phone online hai check karein.";
+        composeStatus.textContent = "✕ Error aaya.";
         stopWatching();
       }
     });
-
-    // 20 second mein phone ne jawab na diya to user ko bata do (phone shayad offline/band hai)
-    setTimeout(() => {
-      if (composeStatus.textContent.includes("bheja ja raha")) {
-        composeStatus.textContent = "Phone abhi online nahi lag raha — command queue mein hai, phone online hote hi bhejega.";
-      }
-    }, 20000);
   } catch (e) {
     composeStatus.textContent = "Error: " + e.message;
-  } finally {
-    composeSend.disabled = false;
-  }
-});
-
-// Agar session pehle se login hai (browser refresh), seedha dashboard dikhao
-auth.onAuthStateChanged(user => {
-  if (user && decryptionKey) {
-    showDashboard(user.uid);
-  }
-});
+  } fin
