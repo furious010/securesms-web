@@ -22,22 +22,32 @@
   <div id="dashboardScreen" class="screen hidden">
     <header class="topbar">
       <div class="brand">Secure SMS Sync</div>
+      <select id="deviceFilter">
+        <option value="all">Sabhi phones</option>
+      </select>
       <div class="status">
         <span id="statusDot" class="dot"></span>
         <span id="statusText">Connecting…</span>
       </div>
-      <select id="deviceFilter">
-        <option value="all">Sabhi phones</option>
-      </select>
-      <input id="searchField" type="text" placeholder="Search sender or text…" />
       <button id="phonesButton">Phones</button>
-      <button id="composeButton">New message</button>
       <button id="logoutButton">Logout</button>
     </header>
 
-    <main id="messageFeed" class="feed">
-      <p class="empty">Abhi tak koi message nahi aaya.</p>
-    </main>
+    <div class="appBody">
+      <aside class="sidebar">
+        <div class="sidebarTop">
+          <button id="composeButton" class="newMsgBtn">+ New message</button>
+          <input id="searchField" type="text" placeholder="Search…" />
+        </div>
+        <div id="conversationList" class="conversationList">
+          <p class="empty">Abhi tak koi message nahi aaya.</p>
+        </div>
+      </aside>
+
+      <main id="threadView" class="threadView">
+        <p class="empty">Koi bhi conversation select karein dekhne ke liye.</p>
+      </main>
+    </div>
   </div>
 
   <div id="composeModal" class="modal-overlay hidden">
@@ -68,8 +78,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
   <script src="firebase-config.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/eruda"></script>
-<script>eruda.init();</script>
   <script src="crypto.js"></script>
   <script src="app.js"></script>
 </body>
